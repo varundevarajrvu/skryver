@@ -1,0 +1,6 @@
+# sherpa-rs-sys 0.6.8 copies its DLLs into target\<profile>\deps, a folder that
+# newer Cargo versions no longer create, so the build fails on them. This is the
+# version Skryver was developed with. rustup installs and uses it automatically.
+[toolchain]
+channel = "1.96.1"
+profile = "minimal"
