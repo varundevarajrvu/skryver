@@ -1,0 +1,50 @@
+name: README build steps
+
+# Follows "Build it yourself" from the README on a clean Windows machine, then
+# checks that the app can load the models the script downloaded.
+on:
+  push:
+    paths:
+      - scripts/fetch-runtime.ps1
+      - .github/workflows/readme-steps.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch the models
+        shell: powershell
+        run: powershell -ExecutionPolicy Bypass -File scripts\fetch-runtime.ps1
+
+      - name: Fetching again changes nothing
+        shell: powershell
+        run: |
+          $out = powershell -ExecutionPolicy Bypass -File scripts\fetch-runtime.ps1 | Out-String
+          Write-Host $out
+          if ($out -match 'Downloading') { throw "It downloaded a file that was already there" }
+
+      - name: Build
+        run: cargo build --release -p skryver-app
+
+      # There is no microphone here, so this stops short of dictation.
+      - name: Start the app and wait for both models to load
+        shell: pwsh
+        run: |
+          $app = Start-Process target\release\skryver.exe -PassThru -RedirectStandardError app.log
+          $deadline = (Get-Date).AddMinutes(4)
+          do {
+            Start-Sleep 2
+            $log = Get-Content app.log -Raw
+          } until ($log -match 'llama-server ready' -or $app.HasExited -or (Get-Date) -gt $deadline)
+          Write-Host $log
+          if (-not $app.HasExited) { Stop-Process -Id $app.Id }
+          Get-Process llama-server -ErrorAction SilentlyContinue | Stop-Process
+          if ($log -notmatch 'Parakeet loaded') { throw "Parakeet didn't load" }
+          if ($log -notmatch 'llama-server ready') { throw "The cleanup model didn't load" }

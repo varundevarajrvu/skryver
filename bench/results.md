@@ -45,7 +45,30 @@ Reproduce: `.venv\Scripts\python bench_asr.py` (raw numbers in `results.json`).
 5. Cold model load: Moonshine 2.7 s, Parakeet 11.4 s → load at app start / keep resident, or
    lazy-load with a visible "warming up" state; never load per-dictation.
 
+## Live dictation on a real microphone
+
+**July 2026.** i5-1334U laptop, 16 GB, no GPU, Parakeet engine, High Performance power plan. Times run
+from releasing the key until the text is pasted. These are ranges noted during live testing, not a
+controlled run: the number of takes and the medians weren't recorded.
+
+| Mode | Time per take |
+|---|---|
+| Raw dictation (cleanup off) | about 350 to 700 ms, of which 130 to 330 ms was speech recognition |
+| With AI cleanup | 2 to 10 seconds |
+
+- The raw figures were taken after switching to the High Performance power plan and closing a busy
+  background app. Before that, recognition ran 10 to 50 times slower.
+- The cleanup range joins two notes: 3 to 10 seconds a take in `notes/progress.md`, and 2 to 5 seconds
+  once warm in the message of the commit titled "llm: background warmup at startup". Before
+  the model has warmed up, the same commit message puts a request at about 27 to 65 seconds. The app
+  now warms it up in the background at launch.
+- `sherpa-rs` 0.6.8 bundles sherpa-onnx 1.12.9, which ran about 1.7 times slower than the 1.13.3 used
+  for the table above.
+
 ## Decision (M0 exit)
+
+- **Later change:** the app's default is now Parakeet, because it handled Varun's accent better at
+  nearly the same speed.
 
 - **Default engine: Moonshine base-en int8 @ 4 threads** — meets the latency headline today.
 - **"High accuracy" engine: Parakeet TDT 0.6B v2 int8 @ 4 threads** — better published WER

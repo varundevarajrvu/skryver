@@ -7,6 +7,12 @@
 <meta property="og:title" content="Skryver — private voice dictation">
 <meta property="og:description" content="Hold a key, speak, and Skryver types the cleaned-up version into any app. 100% on-device.">
 <meta property="og:type" content="website">
+<meta property="og:url" content="https://varundevarajrvu.github.io/skryver/">
+<meta property="og:image" content="https://varundevarajrvu.github.io/skryver/images/social.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="Skryver. Dictation that never leaves the room. Next to the text, a preview of the app's window.">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2048%2048'%3E%3Cellipse%20cx='24'%20cy='24'%20rx='21'%20ry='8'%20fill='none'%20stroke='%237a1f2b'%20stroke-width='3'%20transform='rotate(45%2024%2024)'/%3E%3Cellipse%20cx='24'%20cy='24'%20rx='21'%20ry='8'%20fill='none'%20stroke='%237a1f2b'%20stroke-width='3'%20transform='rotate(-45%2024%2024)'/%3E%3Ccircle%20cx='24'%20cy='24'%20r='4'%20fill='%237a1f2b'/%3E%3C/svg%3E">
 <title>Skryver — private voice dictation</title>
 <style>
@@ -291,6 +297,16 @@ h1.headline em{ font-style:italic; color:var(--accent); }
 }
 .latency{ font-family:var(--mono); font-size:.74rem; color:var(--ink-faint); font-variant-numeric:tabular-nums; }
 
+.demo-note{ margin:12px 4px 0; font-size:.8rem; line-height:1.5; color:var(--ink-faint); }
+
+/* ---- Interface preview ---- */
+.preview{ margin:0 0 clamp(48px,7vw,88px); }
+.preview img{
+  display:block; width:100%; height:auto; border-radius:16px;
+  border:1px solid var(--rule-strong); box-shadow:var(--shadow-2);
+}
+.preview figcaption{ margin-top:12px; text-align:center; font-size:.85rem; color:var(--ink-faint); }
+
 /* ---------------- Section scaffolding ---------------- */
 section{ padding:clamp(48px,7vw,88px) 0; }
 .sec-rule{ border-top:1px solid var(--rule); }
@@ -472,7 +488,8 @@ footer{ border-top:1px solid var(--rule); padding:34px 0 56px; }
     </div>
 
     <!-- Live demo card -->
-    <div class="demo" role="img" aria-label="Demonstration of Skryver turning messy dictation into a clean, corrected sentence.">
+    <div class="hero-side">
+    <div class="demo" role="img" aria-label="Animated example of Skryver turning messy dictation into a clean, corrected sentence.">
       <div class="demo-head">
         <span class="pill" id="pill"><span class="sdot"></span><span id="pillText">ready</span></span>
         <span class="keycap">hold <span class="kbd" id="kbd">F9</span></span>
@@ -489,7 +506,18 @@ footer{ border-top:1px solid var(--rule); padding:34px 0 56px; }
         <span class="latency" id="latency">—</span>
       </div>
     </div>
+    <p class="demo-note">Animated example. Times are ranges from July 2026 on an i5-1334U laptop, and the wait is shortened here.</p>
+    </div>
   </section>
+
+  <!-- INTERFACE PREVIEW -->
+  <figure class="preview">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="images/window-dark.png">
+      <img src="images/window-light.png" width="2240" height="1560" alt="Skryver's settings: a dictation switch, a choice of two speech engines, the hotkey row with F9 selected, and the AI cleanup setting">
+    </picture>
+    <figcaption>Interface preview</figcaption>
+  </figure>
 
   <!-- PRIVACY MANIFESTO -->
   <section id="privacy" class="sec-rule">
@@ -573,7 +601,7 @@ footer{ border-top:1px solid var(--rule); padding:34px 0 56px; }
   <section class="sec-rule">
     <div class="sec-eyebrow">Under the hood</div>
     <h2 class="sec-title">Real models, running on your CPU.</h2>
-    <p class="sec-lead">No GPU required. Skryver bundles the speech and language models it needs and resolves them next to the app.</p>
+    <p class="sec-lead">No GPU required. The speech and language models sit on your disk, next to the app.</p>
     <div class="hood reveal" style="margin-top:34px;">
       <div class="cell">
         <div class="t">Speech → text</div>
@@ -588,7 +616,7 @@ footer{ border-top:1px solid var(--rule); padding:34px 0 56px; }
       <div class="cell">
         <div class="t">Built with</div>
         <div class="v">Rust + Tauri</div>
-        <p>A tiny native tray app — fast to start, light on memory.</p>
+        <p>A native Windows tray app.</p>
       </div>
     </div>
     <div class="reqs">
@@ -609,9 +637,9 @@ footer{ border-top:1px solid var(--rule); padding:34px 0 56px; }
           <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.48 2 2 6.58 2 12.25c0 4.53 2.87 8.37 6.84 9.73.5.1.68-.22.68-.49 0-.24-.01-.87-.01-1.71-2.78.62-3.37-1.37-3.37-1.37-.46-1.19-1.11-1.5-1.11-1.5-.91-.64.07-.62.07-.62 1 .07 1.53 1.06 1.53 1.06.89 1.56 2.34 1.11 2.91.85.09-.66.35-1.11.63-1.37-2.22-.26-4.56-1.14-4.56-5.07 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.3.1-2.71 0 0 .84-.28 2.75 1.05a9.36 9.36 0 0 1 5 0c1.91-1.33 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.63 1.03 2.75 0 3.94-2.34 4.81-4.57 5.06.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.81 0 .27.18.6.69.49A10.02 10.02 0 0 0 22 12.25C22 6.58 17.52 2 12 2Z"/></svg>
           View the source
         </a>
-        <a class="btn btn-ghost" href="https://github.com/varundevarajrvu/skryver#building-from-source" target="_blank" rel="noopener">Build instructions</a>
+        <a class="btn btn-ghost" href="https://github.com/varundevarajrvu/skryver#build-it-yourself" target="_blank" rel="noopener">Build instructions</a>
       </div>
-      <div class="cta-note">git clone · cargo build --release · run</div>
+      <div class="cta-note">git clone · fetch the models · cargo build --release · run</div>
     </div>
   </section>
 
@@ -665,13 +693,16 @@ footer{ border-top:1px solid var(--rule); padding:34px 0 56px; }
       latency = document.getElementById("latency");
 
   var TAKES = [
-    { raw:"so um send the report to john, sorry i mean jane, by friday",
-      clean:"Send the report to Jane by Friday.", path:"ai", ms:1180 },
+    { raw:"so um order twelve chairs, sorry i mean fourteen, for the seminar room",
+      clean:"Order fourteen chairs for the seminar room.", path:"ai" },
     { raw:"lets meet uh tuesday no wednesday at like 3pm ish",
-      clean:"Let's meet Wednesday at around 3 PM.", path:"ai", ms:1240 },
+      clean:"Let's meet Wednesday at around 3 PM.", path:"ai" },
     { raw:"add two cartons of oat milk to the grocery list",
-      clean:"Add two cartons of oat milk to the grocery list.", path:"fast", ms:410 }
+      clean:"Add two cartons of oat milk to the grocery list.", path:"fast" }
   ];
+
+  // Ranges from bench/results.md, July 2026.
+  var TIMES = { ai:"2 to 10 seconds", fast:"350 to 700 ms" };
 
   function setPill(state, text){
     pill.className = "pill " + state;
@@ -702,7 +733,7 @@ footer{ border-top:1px solid var(--rule); padding:34px 0 56px; }
     setPill("is-done", "done");
     kbd.classList.remove("held");
     badge.textContent = "ai cleanup";
-    latency.textContent = t.ms + " ms";
+    latency.textContent = TIMES[t.path];
   }
 
   async function run(){
@@ -733,7 +764,7 @@ footer{ border-top:1px solid var(--rule); padding:34px 0 56px; }
 
       if (t.path === "ai"){
         setPill("is-polish", "polishing");
-        await wait(Math.max(600, t.ms - 300));
+        await wait(1800);
       } else {
         setPill("is-polish", "writing");
         await wait(350);
@@ -743,7 +774,7 @@ footer{ border-top:1px solid var(--rule); padding:34px 0 56px; }
       clean.textContent = t.clean;
       clean.classList.add("show");
       setPill("is-done", "typed");
-      latency.textContent = t.ms + " ms";
+      latency.textContent = TIMES[t.path];
 
       await wait(2600);
       idx++;
