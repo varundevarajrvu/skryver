@@ -1278,6 +1278,11 @@ table.dict input[type="text"]{ transition: border-color .18s var(--ease), backgr
         state.status = event.payload;
         renderStatus();
       });
+
+      listen("enabled", function (event) {
+        state.enabled = event.payload;
+        renderToggle();
+      });
     });
   }
 

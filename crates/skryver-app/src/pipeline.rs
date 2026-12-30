@@ -4,8 +4,9 @@
 
 use std::sync::atomic::Ordering;
 use std::sync::{mpsc, Arc};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
+use chrono::Timelike;
 use tauri::{AppHandle, Emitter};
 use skryver_core::{asr, audio, hotkey, inject, llm, postproc};
 
@@ -140,13 +141,25 @@ fn set_status(app: &AppHandle, shared: &Arc<Shared>, status: &str) {
     let _ = app.emit("status", status);
 }
 
+/// Wall-clock time in the user's own time zone, for the history list.
 fn clock_hms() -> String {
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    // Local offset: IST (UTC+5:30) hardcoding avoided — show UTC-agnostic wall
-    // clock via modulo; good enough for a session-relative history list.
-    let day = secs % 86_400;
-    format!("{:02}:{:02}:{:02}", day / 3600, (day % 3600) / 60, day % 60)
+    hms(&chrono::Local::now())
+}
+
+fn hms<Tz: chrono::TimeZone>(t: &chrono::DateTime<Tz>) -> String {
+    let t = t.naive_local();
+    format!("{:02}:{:02}:{:02}", t.hour(), t.minute(), t.second())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::{FixedOffset, TimeZone, Utc};
+
+    #[test]
+    fn history_time_is_local_not_utc() {
+        let ist = FixedOffset::east_opt(5 * 3600 + 30 * 60).unwrap();
+        let t = Utc.with_ymd_and_hms(2026, 7, 4, 20, 15, 9).unwrap();
+        assert_eq!(hms(&t.with_timezone(&ist)), "01:45:09");
+    }
 }

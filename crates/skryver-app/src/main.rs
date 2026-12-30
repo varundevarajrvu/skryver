@@ -11,7 +11,7 @@ use std::sync::{mpsc, Arc, Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, Wry};
 
 #[derive(Serialize, Deserialize, Clone, PartialEq)]
 pub struct Settings {
@@ -50,6 +50,7 @@ pub struct Shared {
 }
 
 struct Ctl(mpsc::Sender<()>); // reload signal to the pipeline thread
+struct ToggleItem(MenuItem<Wry>); // the tray's "Pause dictation" entry
 
 fn settings_path(app: &AppHandle) -> std::path::PathBuf {
     let dir = app
@@ -103,9 +104,20 @@ fn clear_history(shared: tauri::State<Arc<Shared>>) {
     shared.history.lock().unwrap().clear();
 }
 
+/// Pause or resume dictation, keeping the tray label and the window's switch in
+/// step whichever of the two was used.
+fn apply_enabled(app: &AppHandle, enabled: bool) {
+    app.state::<Arc<Shared>>()
+        .enabled
+        .store(enabled, Ordering::Relaxed);
+    let label = if enabled { "Pause dictation" } else { "Resume dictation" };
+    let _ = app.state::<ToggleItem>().0.set_text(label);
+    let _ = app.emit("enabled", enabled);
+}
+
 #[tauri::command]
-fn set_enabled(enabled: bool, shared: tauri::State<Arc<Shared>>) {
-    shared.enabled.store(enabled, Ordering::Relaxed);
+fn set_enabled(enabled: bool, app: AppHandle) {
+    apply_enabled(&app, enabled);
 }
 
 #[tauri::command]
@@ -129,6 +141,7 @@ fn set_settings(
 fn open_settings_window(app: &AppHandle) {
     if let Some(win) = app.get_webview_window("main") {
         let _ = win.show();
+        let _ = win.unminimize();
         let _ = win.set_focus();
         return;
     }
@@ -143,6 +156,14 @@ fn open_settings_window(app: &AppHandle) {
 
 fn main() {
     tauri::Builder::default()
+        // Must be the first plugin. A second copy would paste every take twice,
+        // so it exits and the first copy shows its window instead. The window is
+        // opened off the event loop because building one inside a handler can
+        // deadlock on Windows.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            let app = app.clone();
+            std::thread::spawn(move || open_settings_window(&app));
+        }))
         .setup(|app| {
             let handle = app.handle().clone();
             let shared = Arc::new(Shared {
@@ -160,6 +181,7 @@ fn main() {
             let settings_item = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit Skryver", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&toggle, &settings_item, &quit])?;
+            app.manage(ToggleItem(toggle));
             let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/32x32.png"))?;
             let shared_for_menu = shared.clone();
             TrayIconBuilder::with_id("skryver-tray")
@@ -170,14 +192,7 @@ fn main() {
                 .on_menu_event(move |app, event| match event.id.as_ref() {
                     "toggle" => {
                         let now = !shared_for_menu.enabled.load(Ordering::Relaxed);
-                        shared_for_menu.enabled.store(now, Ordering::Relaxed);
-                        if let Some(item) = app
-                            .menu()
-                            .and_then(|m| m.get("toggle"))
-                            .and_then(|i| i.as_menuitem().cloned())
-                        {
-                            let _ = item.set_text(if now { "Pause dictation" } else { "Resume dictation" });
-                        }
+                        apply_enabled(app, now);
                     }
                     "settings" => open_settings_window(app),
                     "quit" => app.exit(0),

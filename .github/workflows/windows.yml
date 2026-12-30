@@ -1,0 +1,44 @@
+name: Windows build
+
+on:
+  push:
+    branches: [main, "fix/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: windows-cargo-${{ hashFiles('Cargo.lock') }}
+
+      - name: Run the tests
+        run: cargo test --workspace --locked
+
+      - name: Build the app
+        run: cargo build --release --locked -p skryver-app
+
+      # No models or microphone here, so this checks startup only, not dictation.
+      - name: Check that a second launch hands over to the first
+        shell: pwsh
+        run: |
+          $exe = "target\release\skryver.exe"
+          $first = Start-Process $exe -PassThru
+          Start-Sleep 8
+          if ($first.HasExited) { throw "The app exited on startup with code $($first.ExitCode)" }
+          $second = Start-Process $exe -PassThru
+          if (-not $second.WaitForExit(15000)) { throw "A second copy kept running" }
+          if ($first.HasExited) { throw "The first copy exited" }
+          Stop-Process -Id $first.Id

@@ -17,7 +17,7 @@
     Assumes `cargo build --release` has already been run.
 
 .NOTES
-    Idempotent: dist/Xenon is deleted and recreated fresh on every run.
+    Idempotent: dist/Skryver is deleted and recreated fresh on every run.
 #>
 
 [CmdletBinding()]

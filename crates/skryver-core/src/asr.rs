@@ -1,6 +1,6 @@
 //! ASR engines via sherpa-onnx. Two options per the M0 benchmark:
-//! - Moonshine base int8 — lowest latency (default)
-//! - Parakeet TDT 0.6B v2 int8 — better accuracy (accents/jargon), ~2x slower
+//! - Parakeet TDT 0.6B v2 int8 — better accuracy (accents/jargon); the default
+//! - Moonshine base int8 — lowest latency
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
