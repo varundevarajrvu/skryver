@@ -26,7 +26,7 @@ Speech recognition and grammar cleanup both run on your own CPU.
 There is no ready-made download yet. You need:
 
 - Windows 10 or 11 (64-bit) and a microphone
-- [Git](https://git-scm.com) and [Rust](https://rustup.rs)
+- [Git](https://git-scm.com) and [Rust](https://rustup.rs). Install Rust with rustup, because the build needs the older version named in `rust-toolchain.toml` and rustup fetches it for you.
 - The Visual Studio C++ Build Tools, and [LLVM](https://github.com/llvm/llvm-project/releases) for its `libclang`
 - About 2.1 GB of disk for the AI models, plus room for the build
 

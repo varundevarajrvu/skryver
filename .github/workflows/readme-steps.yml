@@ -6,6 +6,7 @@ on:
   push:
     paths:
       - scripts/fetch-runtime.ps1
+      - rust-toolchain.toml
       - .github/workflows/readme-steps.yml
   workflow_dispatch:
 
