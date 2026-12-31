@@ -93,7 +93,7 @@ fn text_lands_in_notepad() {
     assert_eq!(clipboard(), "nowhere to go");
 
     // The take started in Notepad: go back there and paste.
-    assert_eq!(paste_or_copy("back in notepad", started_in).unwrap(), Landed::Pasted("notepad".into()));
+    assert_eq!(paste_or_copy("back in notepad", started_in).unwrap(), Landed::Sent("notepad".into()));
     sleep(Duration::from_secs(1));
     assert_eq!(other_window_in_front(), started_in);
     let end = contents();

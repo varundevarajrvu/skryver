@@ -61,13 +61,19 @@ fn run_once(app: &AppHandle, shared: &Arc<Shared>, ctl_rx: &mpsc::Receiver<()>) 
     );
 
     let rec = audio::Recorder::open()?;
-    set_status(app, shared, "ready");
+    let mut warmup = formatter.as_ref().map(llm::Formatter::warmup);
+    set_status(app, shared, ready_status(&llm_mode, warmup));
     let mut last_app: Option<inject::Window> = None;
 
     loop {
         // Reload requested?
         if ctl_rx.try_recv().is_ok() {
             return Ok(());
+        }
+        let now = formatter.as_ref().map(llm::Formatter::warmup);
+        if now != warmup {
+            warmup = now;
+            set_status(app, shared, ready_status(&llm_mode, warmup));
         }
         let vk = shared.settings.read().unwrap().hotkey_vk;
         let key = hotkey::HoldKey::new(vk);
@@ -108,19 +114,18 @@ fn run_once(app: &AppHandle, shared: &Arc<Shared>, ctl_rx: &mpsc::Receiver<()>) 
         }
 
         let nr = postproc::needs_rephrase(&text);
-        let use_llm = formatter.is_some() && (llm_mode == "always" || (llm_mode == "auto" && nr));
-        eprintln!(
-            "[take] llm_mode={} needs_rephrase={} -> use_llm={}",
-            llm_mode, nr, use_llm
-        );
-        let (text, path) = if use_llm {
-            set_status(app, shared, "polishing…");
-            let pre = text.clone();
-            let post = formatter.as_ref().unwrap().format(&text);
-            eprintln!("[take] llm in={:?} out={:?}", pre, post);
-            (post, "ai")
-        } else {
-            (postproc::bulletize(&text), "fast")
+        let wants_ai = llm_mode == "always" || (llm_mode == "auto" && nr);
+        // Checked again here: the warm-up may have ended while the key was held.
+        let warmup_now = formatter.as_ref().map(llm::Formatter::warmup);
+        eprintln!("[take] llm_mode={llm_mode} needs_rephrase={nr} warmup={warmup_now:?}");
+        let (text, path, note) = match (&formatter, cleanup_skipped(wants_ai, warmup_now)) {
+            (Some(formatter), None) if wants_ai => {
+                set_status(app, shared, "polishing…");
+                let post = formatter.format(&text);
+                eprintln!("[take] llm in={:?} out={:?}", text, post);
+                (post, "ai", "")
+            }
+            (_, skipped) => (postproc::bulletize(&text), "fast", skipped.unwrap_or_default()),
         };
         eprintln!("[take] FINAL path={} text={:?}", path, text);
 
@@ -128,9 +133,9 @@ fn run_once(app: &AppHandle, shared: &Arc<Shared>, ctl_rx: &mpsc::Receiver<()>) 
         eprintln!("[take] started_in={started_in:?} landed={landed:?}");
         let mut ms = t_release.elapsed();
         match landed {
-            Ok(inject::Landed::Pasted(target)) => {
+            Ok(inject::Landed::Sent(target)) => {
                 ms = ms.saturating_sub(inject::CLIPBOARD_HOLD);
-                set_status(app, shared, &format!("ready · pasted into {target}"));
+                set_status(app, shared, &format!("ready · sent to {target}{note}"));
             }
             Ok(inject::Landed::Copied) => {
                 set_status(app, shared, "ready · copied, press ctrl+v in your app")
@@ -153,6 +158,28 @@ fn run_once(app: &AppHandle, shared: &Arc<Shared>, ctl_rx: &mpsc::Receiver<()>) 
     }
 }
 
+/// The status between takes. Cleanup can still be warming up, or missing, while
+/// dictation itself already works.
+fn ready_status(llm_mode: &str, warmup: Option<llm::Warmup>) -> &'static str {
+    match warmup {
+        _ if llm_mode == "off" => "ready",
+        Some(llm::Warmup::Done) => "ready",
+        Some(llm::Warmup::Running) => "ready · AI cleanup is warming up",
+        Some(llm::Warmup::Failed) | None => "ready · AI cleanup unavailable",
+    }
+}
+
+/// Why a take that should be cleaned up can't be, to add to the status. Until
+/// the warm-up ends, cleanup would hold the text back for most of a minute.
+fn cleanup_skipped(wants_ai: bool, warmup: Option<llm::Warmup>) -> Option<&'static str> {
+    match warmup {
+        _ if !wants_ai => None,
+        Some(llm::Warmup::Done) => None,
+        Some(llm::Warmup::Running) => Some(" · not cleaned yet"),
+        Some(llm::Warmup::Failed) | None => Some(" · AI cleanup unavailable"),
+    }
+}
+
 fn set_status(app: &AppHandle, shared: &Arc<Shared>, status: &str) {
     *shared.status.lock().unwrap() = status.to_string();
     let _ = app.emit("status", status);
@@ -172,6 +199,26 @@ fn hms<Tz: chrono::TimeZone>(t: &chrono::DateTime<Tz>) -> String {
 mod tests {
     use super::*;
     use chrono::{FixedOffset, TimeZone, Utc};
+    use llm::Warmup::{Done, Failed, Running};
+
+    #[test]
+    fn takes_skip_cleanup_until_it_is_warm() {
+        assert!(cleanup_skipped(true, Some(Running)).unwrap().contains("not cleaned yet"));
+        assert!(cleanup_skipped(true, Some(Failed)).unwrap().contains("unavailable"));
+        assert!(cleanup_skipped(true, None).unwrap().contains("unavailable"));
+        assert_eq!(cleanup_skipped(true, Some(Done)), None);
+        // Nothing to explain when the take needed no cleanup.
+        assert_eq!(cleanup_skipped(false, Some(Running)), None);
+        assert_eq!(cleanup_skipped(false, None), None);
+    }
+
+    #[test]
+    fn ready_status_says_when_cleanup_is_not_there_yet() {
+        assert_eq!(ready_status("always", Some(Running)), "ready · AI cleanup is warming up");
+        assert_eq!(ready_status("auto", Some(Done)), "ready");
+        assert_eq!(ready_status("always", None), "ready · AI cleanup unavailable");
+        assert_eq!(ready_status("off", None), "ready");
+    }
 
     #[test]
     fn history_time_is_local_not_utc() {

@@ -11,6 +11,12 @@ To start
 4. Wait for the status to say READY. The models take a while to load.
 5. Click into any text box, hold F9, speak, and let go.
 
+AI cleanup takes a minute or so to warm up after each start. Until then your
+words are pasted without cleanup, and the status says so.
+
+If the text doesn't show up, open Skryver's window and choose "Copy" beside the
+take under Recent takes.
+
 Closing the window leaves Skryver running in the tray. To stop it, choose
 "Quit Skryver" from its tray icon.
 

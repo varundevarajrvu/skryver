@@ -7,6 +7,7 @@ on:
     paths:
       - scripts/package.ps1
       - scripts/release-readme.txt
+      - "crates/**"
       - .github/workflows/release-zip.yml
   workflow_dispatch:
 
