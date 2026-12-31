@@ -9,3 +9,9 @@ share/
 
 # redundant zip of the extracted llama runtime DLLs
 tools/llama/*.zip
+
+# personal voice recordings from skryver-cli --save-takes
+/takes/
+
+# llama.cpp runtime: still tracked for now, but nothing new gets added
+/tools/llama/
