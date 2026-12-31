@@ -22,7 +22,8 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: windows-cargo-${{ hashFiles('Cargo.lock') }}
+            ~/AppData/Local/sherpa-rs
+          key: windows-cargo-v2-${{ hashFiles('Cargo.lock') }}
 
       - name: Run the tests
         run: cargo test --workspace --locked
