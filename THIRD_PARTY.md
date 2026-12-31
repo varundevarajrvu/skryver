@@ -1,6 +1,6 @@
 # Third-party models and software
 
-Skryver's own code is [MIT](LICENSE). It relies on the work below, and each part keeps its own licence.
+Skryver's own code is [MIT](LICENSE). It relies on the work below, and each part keeps its own licence. The licence texts are in [licenses](licenses).
 
 ## Models
 
@@ -20,6 +20,12 @@ Skryver's own code is [MIT](LICENSE). It relies on the work below, and each part
 | [ONNX Runtime](https://github.com/microsoft/onnxruntime) | Used by sherpa-onnx | [MIT](https://github.com/microsoft/onnxruntime/blob/main/LICENSE), © Microsoft Corporation |
 | [sherpa-rs](https://github.com/thewh1teagle/sherpa-rs) | Calling sherpa-onnx from Rust | [MIT](https://github.com/thewh1teagle/sherpa-rs/blob/main/LICENSE), © 2024 thewh1teagle |
 | [llama.cpp](https://github.com/ggml-org/llama.cpp) | Running the cleanup model. A Windows build is in `tools/llama`. | [MIT](https://github.com/ggml-org/llama.cpp/blob/master/LICENSE), © 2023-2026 The ggml authors |
+| [cpp-httplib](https://github.com/yhirose/cpp-httplib), [JSON for Modern C++](https://github.com/nlohmann/json) | Used by llama.cpp | MIT |
+| [BoringSSL](https://github.com/google/boringssl) | Used by llama.cpp | Apache 2.0 |
+| [LLVM OpenMP](https://github.com/llvm/llvm-project/tree/main/openmp) | Used by llama.cpp | Apache 2.0 with LLVM exceptions |
+| Microsoft Visual C++ runtime | Only in the release zip, for the programs built with it | [Microsoft's redistributable terms](https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files) |
 | [Tauri](https://github.com/tauri-apps/tauri) | The tray app and its window | MIT or Apache 2.0, © 2017 to present, Tauri Apps Contributors |
 
-The other Rust libraries are listed in [Cargo.lock](Cargo.lock).
+The other Rust libraries are listed in [Cargo.lock](Cargo.lock). The release zip has their licence texts in `licenses/rust-libraries.txt`.
+
+The release zip uses the official sherpa-onnx build without speech synthesis, which leaves out espeak-ng and its GPL licence.

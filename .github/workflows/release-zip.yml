@@ -1,0 +1,99 @@
+name: Release zip
+
+# Builds the release zip and tests the zip itself, not the build folder.
+# It publishes nothing: the zip is kept with the run for a few days.
+on:
+  push:
+    paths:
+      - scripts/package.ps1
+      - scripts/release-readme.txt
+      - .github/workflows/release-zip.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  zip:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch the models
+        shell: powershell
+        run: powershell -ExecutionPolicy Bypass -File scripts\fetch-runtime.ps1
+
+      - name: Build
+        run: cargo build --release --locked -p skryver-app -p skryver-cli
+
+      - name: Make the zip
+        shell: powershell
+        run: powershell -ExecutionPolicy Bypass -File scripts\package.ps1
+
+      # A path with a space, and none of the repo's own copies in reach.
+      - name: Extract it somewhere else
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $to = 'C:\Temp\Skryver test'
+          New-Item -ItemType Directory -Force $to | Out-Null
+          & "$env:SystemRoot\System32\tar.exe" -x -f (Get-Item dist\*.zip).FullName -C $to
+          if ($LASTEXITCODE -ne 0) { throw 'The zip did not extract' }
+          Remove-Item -Recurse -Force dist\Skryver, bench\models, tools\llama
+          Get-ChildItem -Recurse -File $to | ForEach-Object { '{0,12:N0}  {1}' -f $_.Length, $_.FullName.Substring($to.Length + 1) }
+
+      - name: Start the app and check it uses only its own files
+        shell: pwsh
+        run: |
+          $dir = 'C:\Temp\Skryver test\Skryver'
+          $log = "$env:RUNNER_TEMP\app.log"
+          $app = Start-Process "$dir\skryver.exe" -WorkingDirectory C:\ -PassThru -RedirectStandardError $log
+          $deadline = (Get-Date).AddMinutes(4)
+          do {
+            Start-Sleep -Milliseconds 300
+            $text = Get-Content $log -Raw
+            $server = Get-Process llama-server -ErrorAction SilentlyContinue
+            if ($server -and -not $serverDlls) { $serverDlls = @($server.Modules.FileName) -match 'vcruntime|msvcp\d|libomp|ggml|llama' }
+          } until ($text -match 'llama-server ready' -or $app.HasExited -or (Get-Date) -gt $deadline)
+          Write-Host $text
+          if ($text -notmatch 'Parakeet loaded' -or $text -notmatch 'llama-server ready') { throw 'The models did not load' }
+          $dlls = @((Get-Process -Id $app.Id).Modules.FileName) -match 'vcruntime|msvcp\d|sherpa|onnxruntime'
+          Stop-Process -Id $app.Id
+          $all = @($dlls) + @($serverDlls)
+          $all
+          if ($all.Count -lt 8) { throw 'Expected more DLLs than this' }
+          $outside = $all | Where-Object { $_ -notlike "$dir\*" }
+          if ($outside) { throw "Loaded from outside the package: $outside" }
+
+      # No microphone here, so Windows reads the sentence out into a file.
+      - name: Transcribe speech with both engines and the cleanup model
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = 'C:\Temp\Skryver test\Skryver'
+          $wav = "$env:RUNNER_TEMP\speech.wav"
+          Add-Type -AssemblyName System.Speech
+          $voice = New-Object System.Speech.Synthesis.SpeechSynthesizer
+          $format = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo 16000, Sixteen, Mono
+          $voice.SetOutputToWaveFile($wav, $format)
+          $voice.Speak('The demo starts at ten in the main hall.')
+          $voice.Dispose()
+          Copy-Item target\release\skryver-cli.exe $dir
+          Set-Location C:\
+          $ErrorActionPreference = 'Continue'
+          foreach ($a in @(@('--engine', 'parakeet', '--llm'), @('--engine', 'moonshine'))) {
+            $out = & cmd /c "`"$dir\skryver-cli.exe`" $($a -join ' ') --wav `"$wav`" 2>&1" | Out-String
+            Write-Host "== $a`n$out"
+            if ($out -notmatch 'demo starts at (ten|10)') { throw "Wrong text from $a" }
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: skryver-release
+          path: |
+            dist/*.zip
+            dist/SHA256SUMS.txt
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
