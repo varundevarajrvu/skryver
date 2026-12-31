@@ -27,6 +27,9 @@ jobs:
       - name: Run the tests
         run: cargo test --workspace --locked
 
+      - name: Paste into a real Notepad
+        run: cargo test -p skryver-core --locked --test paste_into_notepad -- --ignored --nocapture
+
       - name: Build the app
         run: cargo build --release --locked -p skryver-app
 
