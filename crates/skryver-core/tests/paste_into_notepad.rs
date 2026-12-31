@@ -7,8 +7,10 @@ use std::process::Command;
 use std::thread::sleep;
 use std::time::Duration;
 
+use skryver_core::inject::{other_window_in_front, paste_or_copy, paste_text, Landed};
 use winapi::um::winuser::{
-    keybd_event, GetForegroundWindow, GetWindowTextW, KEYEVENTF_KEYUP, VK_CONTROL,
+    keybd_event, CreateWindowExW, DestroyWindow, GetForegroundWindow, GetWindowTextW,
+    SetForegroundWindow, KEYEVENTF_KEYUP, VK_CONTROL, VK_MENU, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
 };
 
 fn front_window_title() -> String {
@@ -31,9 +33,21 @@ fn clipboard() -> String {
     arboard::Clipboard::new().unwrap().get_text().unwrap_or_default()
 }
 
+fn set_clipboard(text: &str) {
+    arboard::Clipboard::new().unwrap().set_text(text).unwrap();
+}
+
+/// Select and copy everything in the window in front.
+fn contents() -> String {
+    ctrl(b'A');
+    ctrl(b'C');
+    clipboard()
+}
+
+/// One test, in order, because every step shares the keyboard and clipboard.
 #[test]
 #[ignore]
-fn text_lands_in_notepad_and_the_clipboard_is_put_back() {
+fn text_lands_in_notepad() {
     let mut notepad = Command::new("notepad.exe").spawn().unwrap();
     let mut title = String::new();
     for _ in 0..40 {
@@ -43,20 +57,47 @@ fn text_lands_in_notepad_and_the_clipboard_is_put_back() {
             break;
         }
     }
-    println!("front window: {title:?}");
-    assert!(title.contains("Notepad"), "Notepad never came to the front");
+    assert!(title.contains("Notepad"), "Notepad never came to the front: {title:?}");
     sleep(Duration::from_secs(2));
+    let started_in = other_window_in_front();
+    assert!(started_in.is_some());
 
-    arboard::Clipboard::new().unwrap().set_text("what was copied before").unwrap();
-    skryver_core::inject::paste_text("testing one two three").unwrap();
-    sleep(Duration::from_secs(2));
-    let restored = clipboard();
+    // Notepad in front: pasted, and the clipboard is put back.
+    set_clipboard("copied before");
+    paste_text("testing one two three").unwrap();
+    sleep(Duration::from_secs(1));
+    assert_eq!(clipboard(), "copied before");
+    assert_eq!(contents().trim(), "testing one two three");
 
-    ctrl(b'A');
-    ctrl(b'C');
-    let typed = clipboard();
+    // Our own window in front, as when someone watches Skryver while it works.
+    // The Alt tap is what lets a background test process take the front.
+    let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
+    let own = unsafe {
+        let own = CreateWindowExW(
+            0, class.as_ptr(), class.as_ptr(), WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+            50, 50, 400, 300,
+            std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(),
+        );
+        keybd_event(VK_MENU as u8, 0, 0, 0);
+        SetForegroundWindow(own);
+        keybd_event(VK_MENU as u8, 0, KEYEVENTF_KEYUP, 0);
+        own
+    };
+    sleep(Duration::from_millis(500));
+    assert_eq!(unsafe { GetForegroundWindow() }, own, "our window never came to the front");
+
+    // The take started in our window too: the text waits on the clipboard.
+    assert_eq!(paste_or_copy("nowhere to go", None).unwrap(), Landed::Copied);
+    assert_eq!(clipboard(), "nowhere to go");
+
+    // The take started in Notepad: go back there and paste.
+    assert_eq!(paste_or_copy("back in notepad", started_in).unwrap(), Landed::Pasted);
+    sleep(Duration::from_secs(1));
+    assert_eq!(other_window_in_front(), started_in);
+    let end = contents();
+    println!("notepad ends up with {end:?}");
+    assert!(end.contains("back in notepad"));
+
+    unsafe { DestroyWindow(own) };
     let _ = notepad.kill();
-    println!("notepad holds {typed:?}, clipboard was put back to {restored:?}");
-    assert_eq!(typed.trim(), "testing one two three");
-    assert_eq!(restored, "what was copied before");
 }

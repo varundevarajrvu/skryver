@@ -22,6 +22,66 @@ pub fn paste_text(text: &str) -> Result<()> {
     Ok(())
 }
 
+/// A top-level window, remembered so a take can go back to where it started.
+#[cfg(windows)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Window(isize);
+
+/// Where a take ended up.
+#[cfg(windows)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Landed {
+    /// Pasted into the window in front.
+    Pasted,
+    /// Our own window was in front and there was no other one to go back to,
+    /// so the text was left on the clipboard.
+    Copied,
+}
+
+/// The window in front right now, unless it belongs to this process.
+#[cfg(windows)]
+pub fn other_window_in_front() -> Option<Window> {
+    use winapi::um::winuser::{GetForegroundWindow, GetWindowThreadProcessId};
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        let mut pid = 0;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        (pid != 0 && pid != std::process::id()).then_some(Window(hwnd as isize))
+    }
+}
+
+/// Paste `text` into the window in front. If that is one of our own windows,
+/// where a paste would be lost, go back to `started_in` first, the window the
+/// take was dictated in. Without one, leave the text on the clipboard.
+#[cfg(windows)]
+pub fn paste_or_copy(text: &str, started_in: Option<Window>) -> Result<Landed> {
+    if other_window_in_front().is_none() && !started_in.is_some_and(bring_to_front) {
+        arboard::Clipboard::new()
+            .context("open clipboard")?
+            .set_text(text.to_string())
+            .context("set clipboard")?;
+        return Ok(Landed::Copied);
+    }
+    paste_text(text)?;
+    Ok(Landed::Pasted)
+}
+
+/// Windows allows this only while we own the window in front, which is the
+/// only time it is needed.
+#[cfg(windows)]
+fn bring_to_front(window: Window) -> bool {
+    unsafe { winapi::um::winuser::SetForegroundWindow(window.0 as _) };
+    for _ in 0..20 {
+        std::thread::sleep(std::time::Duration::from_millis(25));
+        if other_window_in_front() == Some(window) {
+            // Let the app put the cursor back in its text box.
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            return true;
+        }
+    }
+    false
+}
+
 #[cfg(windows)]
 fn send_ctrl_v() {
     use winapi::um::winuser::{

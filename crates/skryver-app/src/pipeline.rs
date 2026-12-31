@@ -75,13 +75,14 @@ fn run_once(app: &AppHandle, shared: &Arc<Shared>, ctl_rx: &mpsc::Receiver<()>) 
             continue;
         }
 
+        let started_in = inject::other_window_in_front();
         rec.start();
         set_status(app, shared, "recording…");
         key.wait_up();
         let t_release = Instant::now();
         let samples = rec.stop();
         if (samples.len() as f32 / asr::SAMPLE_RATE as f32) < 0.3 {
-            set_status(app, shared, "ready");
+            set_status(app, shared, "ready · hold the key while you speak");
             continue;
         }
 
@@ -94,7 +95,7 @@ fn run_once(app: &AppHandle, shared: &Arc<Shared>, ctl_rx: &mpsc::Receiver<()>) 
         let text = dict.apply(&engine.transcribe(&samples));
         eprintln!("[take] asr: {:?} (len={})", text, text.len());
         if text.is_empty() {
-            set_status(app, shared, "ready");
+            set_status(app, shared, "ready · no speech heard");
             continue;
         }
 
@@ -115,10 +116,14 @@ fn run_once(app: &AppHandle, shared: &Arc<Shared>, ctl_rx: &mpsc::Receiver<()>) 
         };
         eprintln!("[take] FINAL path={} text={:?}", path, text);
 
-        if let Err(e) = inject::paste_text(&text) {
-            set_status(app, shared, &format!("paste failed: {e}"));
-        } else {
-            set_status(app, shared, "ready");
+        let landed = inject::paste_or_copy(&text, started_in);
+        eprintln!("[take] started_in={started_in:?} landed={landed:?}");
+        match landed {
+            Ok(inject::Landed::Pasted) => set_status(app, shared, "ready"),
+            Ok(inject::Landed::Copied) => {
+                set_status(app, shared, "ready · copied, press ctrl+v in your app")
+            }
+            Err(e) => set_status(app, shared, &format!("paste failed: {e}")),
         }
 
         let entry = HistoryEntry {
