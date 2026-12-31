@@ -175,8 +175,8 @@ fn cleanup_skipped(wants_ai: bool, warmup: Option<llm::Warmup>) -> Option<&'stat
     match warmup {
         _ if !wants_ai => None,
         Some(llm::Warmup::Done) => None,
-        Some(llm::Warmup::Running) => Some(" · not cleaned, AI is warming up"),
-        Some(llm::Warmup::Failed) | None => Some(" · not cleaned, AI cleanup unavailable"),
+        Some(llm::Warmup::Running) => Some(" · not cleaned yet"),
+        Some(llm::Warmup::Failed) | None => Some(" · AI cleanup unavailable"),
     }
 }
 
@@ -203,7 +203,7 @@ mod tests {
 
     #[test]
     fn takes_skip_cleanup_until_it_is_warm() {
-        assert!(cleanup_skipped(true, Some(Running)).unwrap().contains("warming up"));
+        assert!(cleanup_skipped(true, Some(Running)).unwrap().contains("not cleaned yet"));
         assert!(cleanup_skipped(true, Some(Failed)).unwrap().contains("unavailable"));
         assert!(cleanup_skipped(true, None).unwrap().contains("unavailable"));
         assert_eq!(cleanup_skipped(true, Some(Done)), None);
