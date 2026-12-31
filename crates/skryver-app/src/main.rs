@@ -104,6 +104,12 @@ fn clear_history(shared: tauri::State<Arc<Shared>>) {
     shared.history.lock().unwrap().clear();
 }
 
+/// Copy a take from the history, for when its paste didn't arrive.
+#[tauri::command]
+fn copy_take(text: String) -> Result<(), String> {
+    skryver_core::inject::copy_text(&text).map_err(|e| format!("{e:#}"))
+}
+
 /// Pause or resume dictation, keeping the tray label and the window's switch in
 /// step whichever of the two was used.
 fn apply_enabled(app: &AppHandle, enabled: bool) {
@@ -213,6 +219,7 @@ fn main() {
             get_state,
             get_history,
             clear_history,
+            copy_take,
             set_enabled,
             set_settings
         ])

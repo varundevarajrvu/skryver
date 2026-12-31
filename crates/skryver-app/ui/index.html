@@ -624,6 +624,21 @@ table.dict input[type="text"]:focus{
 .badge.fast{ color: var(--good); background: var(--good-soft); }
 .badge.ai{ color: var(--accent); background: var(--accent-soft); }
 .history-latency{ font-family: var(--mono); font-size: 11px; font-weight: 600; color: var(--ink-soft); }
+.copy-btn{
+  width: fit-content;
+  border: 1px solid var(--rule-strong);
+  background: var(--paper-raised);
+  color: var(--ink-soft);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: color .18s ease, border-color .18s ease;
+}
+.copy-btn:hover{ color: var(--ink); border-color: var(--ink-soft); }
+.copy-btn:focus-visible{ outline: none; box-shadow: var(--focus-ring); }
 .history-text{ font-family: var(--font-sans); font-size: 15.5px; font-weight: 500; line-height: 1.65; color: var(--ink); white-space: pre-wrap; }
 .empty-note{
   font-size: 14px;
@@ -1095,6 +1110,18 @@ table.dict input[type="text"]{ transition: border-color .18s var(--ease), backgr
     ms.className = "history-latency";
     ms.textContent = entry.ms + " ms";
     meta.appendChild(ms);
+
+    var copy = document.createElement("button");
+    copy.type = "button";
+    copy.className = "copy-btn";
+    copy.textContent = "Copy";
+    copy.addEventListener("click", function () {
+      invoke("copy_take", { text: entry.text })
+        .then(function () { copy.textContent = "Copied"; })
+        .catch(function () { copy.textContent = "Copy failed"; })
+        .then(function () { setTimeout(function () { copy.textContent = "Copy"; }, 1500); });
+    });
+    meta.appendChild(copy);
 
     var text = document.createElement("div");
     text.className = "history-text";

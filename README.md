@@ -48,6 +48,8 @@ Then:
 2. Click into any text box.
 3. Hold `F9`, speak, and let go.
 
+If the text doesn't show up, open Skryver's window and choose **Copy** beside the take.
+
 `scripts\package.ps1` turns that build into a zip that runs without the repo.
 
 ## What it does
@@ -67,7 +69,7 @@ Time from letting go of the key until the text is pasted:
 | Raw dictation (cleanup off) | about 350 to 700 ms |
 | With AI cleanup | 2 to 10 seconds |
 
-These are ranges noted in live use on an Intel i5-1334U laptop with 16 GB of memory and no GPU, using the Parakeet engine and the High Performance power plan. Cleanup is much slower until the model has warmed up after launch. The details are in [bench/results.md](bench/results.md).
+These are ranges noted in live use on an Intel i5-1334U laptop with 16 GB of memory and no GPU, using the Parakeet engine and the High Performance power plan. After each launch the cleanup model warms up, which took about a minute on that laptop. Until then, Skryver pastes your words without cleanup and says so. The details are in [bench/results.md](bench/results.md).
 
 The app shows the time for every take, so you can check it on your own PC.
 

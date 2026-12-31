@@ -5,11 +5,15 @@
 
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
 
 const PORT: u16 = 18434;
+
+/// Nobody waits for the warm-up, so give a slow PC plenty of time.
+const WARMUP_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// Markers wrapping the transcript in every user turn (system prompt, few-shots,
 /// and the real request) — this is what lets the model tell "data to clean up"
@@ -223,8 +227,17 @@ impl KillOnCloseJob {
     }
 }
 
+/// The throwaway first request after launch, which makes later ones fast.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Warmup {
+    Running,
+    Done,
+    Failed,
+}
+
 pub struct Formatter {
     child: Child,
+    warmup: Arc<Mutex<Warmup>>,
     /// `None` only if Windows refused the job; `Drop` still kills the child.
     #[cfg(windows)]
     _job: Option<KillOnCloseJob>,
@@ -279,19 +292,25 @@ impl Formatter {
         }
         eprintln!("[llm] llama-server ready in {:.1}s", t0.elapsed().as_secs_f32());
 
-        // Prime the prompt cache in the background so the FIRST real user
-        // request is warm instead of paying the ~27s cold cost. Runs
-        // detached (we don't keep or join the JoinHandle) so `spawn` returns
-        // immediately and the pipeline can report "ready" without waiting on
-        // this; it talks to the server over HTTP by port, so it doesn't need
-        // (and can't safely share) `&self`.
-        std::thread::spawn(warmup);
+        // Prime the prompt cache in the background, so `spawn` returns at once.
+        // This took 56 s on a laptop, and a real request sent meanwhile waits
+        // about as long: callers can check `warmup()` before using `format`.
+        let warmup = Arc::new(Mutex::new(Warmup::Running));
+        let state = warmup.clone();
+        std::thread::spawn(move || {
+            warm_up(&state, || request_cleanup("hello there", WARMUP_TIMEOUT))
+        });
 
         Ok(Self {
             child,
+            warmup,
             #[cfg(windows)]
             _job: job,
         })
+    }
+
+    pub fn warmup(&self) -> Warmup {
+        *self.warmup.lock().unwrap()
     }
 
     /// Clean up a transcript. Returns the raw input on any failure, AND on any
@@ -371,13 +390,21 @@ fn request_cleanup(transcript: &str, timeout: Duration) -> Result<String> {
 /// Fire one throwaway cleanup request using the exact same message prefix as
 /// a real request, so llama-server's prompt cache (`cache_prompt: true`) is
 /// already primed and JIT/warm-up costs are paid before the user's first real
-/// correction. Best-effort: errors and timeouts are swallowed, never panics.
-fn warmup() {
+/// correction. Best-effort: errors and timeouts never panic, they only show in
+/// `state`.
+fn warm_up(state: &Mutex<Warmup>, request: impl FnOnce() -> Result<String>) {
     let t0 = Instant::now();
-    match request_cleanup("hello there", Duration::from_secs(90)) {
-        Ok(_) => eprintln!("[llm] warmup done in {:.1}s", t0.elapsed().as_secs_f32()),
-        Err(e) => eprintln!("[llm] warmup failed: {e}"),
-    }
+    let result = match request() {
+        Ok(_) => {
+            eprintln!("[llm] warmup done in {:.1}s", t0.elapsed().as_secs_f32());
+            Warmup::Done
+        }
+        Err(e) => {
+            eprintln!("[llm] warmup failed: {e}");
+            Warmup::Failed
+        }
+    };
+    *state.lock().unwrap() = result;
 }
 
 impl Drop for Formatter {
@@ -390,6 +417,19 @@ impl Drop for Formatter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn warmup_reports_how_it_ended() {
+        let state = Mutex::new(Warmup::Running);
+        warm_up(&state, || {
+            assert_eq!(*state.lock().unwrap(), Warmup::Running);
+            Ok("Hello there.".into())
+        });
+        assert_eq!(*state.lock().unwrap(), Warmup::Done);
+
+        warm_up(&state, || bail!("server is gone"));
+        assert_eq!(*state.lock().unwrap(), Warmup::Failed);
+    }
 
     /// Closing the job handle is what Windows does when the app exits for any
     /// reason, so dropping the job stands in for a crash or a quit.

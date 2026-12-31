@@ -30,12 +30,13 @@ pub fn paste_text(text: &str) -> Result<()> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Window(isize);
 
-/// Where a take ended up.
+/// What was done with a take.
 #[cfg(windows)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Landed {
-    /// Ctrl+V was sent to this program, named like "notepad".
-    Pasted(String),
+    /// Ctrl+V was sent to this program, named like "notepad". Windows doesn't
+    /// say whether the program did anything with it.
+    Sent(String),
     /// Our own window was in front and there was no other one to go back to,
     /// so the text was left on the clipboard.
     Copied,
@@ -99,21 +100,27 @@ pub fn other_window_in_front() -> Option<Window> {
     }
 }
 
+/// Put `text` on the clipboard and leave it there.
+#[cfg(windows)]
+pub fn copy_text(text: &str) -> Result<()> {
+    arboard::Clipboard::new()
+        .context("open clipboard")?
+        .set_text(text.to_string())
+        .context("set clipboard")
+}
+
 /// Paste `text` into the window in front. If that is one of our own windows,
 /// where a paste would be lost, go back to `started_in` first, the window the
 /// take was dictated in or the last one used. Without one, leave the text on the clipboard.
 #[cfg(windows)]
 pub fn paste_or_copy(text: &str, started_in: Option<Window>) -> Result<Landed> {
     if other_window_in_front().is_none() && !started_in.is_some_and(bring_to_front) {
-        arboard::Clipboard::new()
-            .context("open clipboard")?
-            .set_text(text.to_string())
-            .context("set clipboard")?;
+        copy_text(text)?;
         return Ok(Landed::Copied);
     }
     let app = other_window_in_front().map(Window::program).unwrap_or_default();
     paste_text(text)?;
-    Ok(Landed::Pasted(app))
+    Ok(Landed::Sent(app))
 }
 
 /// Windows allows this only while we own the window in front, which is the
