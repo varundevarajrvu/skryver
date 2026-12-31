@@ -1052,7 +1052,7 @@ table.dict input[type="text"]{ transition: border-color .18s var(--ease), backgr
   function statusClass(status) {
     var s = (status || "").toLowerCase();
     if (s.indexOf("error") !== -1 || s.indexOf("failed") !== -1 || s.indexOf("unavailable") !== -1) return "error";
-    if (s === "ready") return "ready";
+    if (s.indexOf("ready") === 0) return "ready";
     if (s === "starting…" || s === "") return "";
     return "busy";
   }
@@ -1277,6 +1277,11 @@ table.dict input[type="text"]{ transition: border-color .18s var(--ease), backgr
       listen("status", function (event) {
         state.status = event.payload;
         renderStatus();
+      });
+
+      listen("enabled", function (event) {
+        state.enabled = event.payload;
+        renderToggle();
       });
     });
   }

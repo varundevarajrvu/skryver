@@ -168,15 +168,74 @@ pub fn find_server_exe(models_root: &Path) -> Option<std::path::PathBuf> {
         .find(|p| p.exists())
 }
 
+/// `CREATE_NO_WINDOW`: llama-server is a console program, so without this
+/// Windows opens an empty console next to the app, and closing it kills cleanup.
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// A Windows job object that kills its processes when the last handle to it
+/// closes. Windows closes our handles however we exit (quit, crash, Task
+/// Manager), so llama-server can never outlive the app, even when `Drop` for
+/// `Formatter` doesn't run.
+#[cfg(windows)]
+struct KillOnCloseJob {
+    /// Never read: holding it open is what keeps the child alive.
+    _handle: std::os::windows::io::OwnedHandle,
+}
+
+#[cfg(windows)]
+impl KillOnCloseJob {
+    fn new(child: &Child) -> std::io::Result<Self> {
+        use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+        use winapi::um::jobapi2::{
+            AssignProcessToJobObject, CreateJobObjectW, SetInformationJobObject,
+        };
+        use winapi::um::winnt::{
+            JobObjectExtendedLimitInformation, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        };
+
+        unsafe {
+            // Null attributes: the handle is not inherited, so the child can't
+            // keep its own job alive.
+            let raw = CreateJobObjectW(std::ptr::null_mut(), std::ptr::null());
+            if raw.is_null() {
+                return Err(std::io::Error::last_os_error());
+            }
+            let handle = OwnedHandle::from_raw_handle(raw as _);
+
+            let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            if SetInformationJobObject(
+                raw,
+                JobObjectExtendedLimitInformation,
+                &mut info as *mut _ as *mut _,
+                std::mem::size_of_val(&info) as u32,
+            ) == 0
+            {
+                return Err(std::io::Error::last_os_error());
+            }
+            if AssignProcessToJobObject(raw, child.as_raw_handle() as _) == 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(Self { _handle: handle })
+        }
+    }
+}
+
 pub struct Formatter {
     child: Child,
+    /// `None` only if Windows refused the job; `Drop` still kills the child.
+    #[cfg(windows)]
+    _job: Option<KillOnCloseJob>,
 }
 
 impl Formatter {
     /// Spawn llama-server on localhost and block until it reports healthy.
     pub fn spawn(server_exe: &Path, gguf: &Path, threads: usize) -> Result<Self> {
         let t0 = Instant::now();
-        let child = Command::new(server_exe)
+        let mut command = Command::new(server_exe);
+        command
             .args([
                 "--model",
                 &gguf.to_string_lossy(),
@@ -191,9 +250,19 @@ impl Formatter {
                 "--no-webui",
             ])
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(CREATE_NO_WINDOW);
+        }
+        let child = command
             .spawn()
             .with_context(|| format!("spawn {}", server_exe.display()))?;
+        #[cfg(windows)]
+        let job = KillOnCloseJob::new(&child)
+            .map_err(|e| eprintln!("[llm] no job object, relying on Drop: {e}"))
+            .ok();
 
         let health = format!("http://127.0.0.1:{PORT}/health");
         let deadline = Instant::now() + Duration::from_secs(120);
@@ -218,7 +287,11 @@ impl Formatter {
         // (and can't safely share) `&self`.
         std::thread::spawn(warmup);
 
-        Ok(Self { child })
+        Ok(Self {
+            child,
+            #[cfg(windows)]
+            _job: job,
+        })
     }
 
     /// Clean up a transcript. Returns the raw input on any failure, AND on any
@@ -317,6 +390,31 @@ impl Drop for Formatter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Closing the job handle is what Windows does when the app exits for any
+    /// reason, so dropping the job stands in for a crash or a quit.
+    #[cfg(windows)]
+    #[test]
+    fn closing_the_job_kills_the_child() {
+        let mut child = Command::new("ping")
+            .args(["-n", "60", "127.0.0.1"])
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let job = KillOnCloseJob::new(&child).unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(child.try_wait().unwrap().is_none(), "child died too early");
+
+        drop(job);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while child.try_wait().unwrap().is_none() {
+            if Instant::now() > deadline {
+                let _ = child.kill();
+                panic!("child outlived its job");
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
 
     // --- outputs that ARE chatbot replies and must be caught ---
 

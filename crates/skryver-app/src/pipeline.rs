@@ -4,8 +4,9 @@
 
 use std::sync::atomic::Ordering;
 use std::sync::{mpsc, Arc};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
+use chrono::Timelike;
 use tauri::{AppHandle, Emitter};
 use skryver_core::{asr, audio, hotkey, inject, llm, postproc};
 
@@ -61,6 +62,7 @@ fn run_once(app: &AppHandle, shared: &Arc<Shared>, ctl_rx: &mpsc::Receiver<()>) 
 
     let rec = audio::Recorder::open()?;
     set_status(app, shared, "ready");
+    let mut last_app: Option<inject::Window> = None;
 
     loop {
         // Reload requested?
@@ -70,17 +72,25 @@ fn run_once(app: &AppHandle, shared: &Arc<Shared>, ctl_rx: &mpsc::Receiver<()>) 
         let vk = shared.settings.read().unwrap().hotkey_vk;
         let key = hotkey::HoldKey::new(vk);
         if !shared.enabled.load(Ordering::Relaxed) || !key.is_down() {
+            // Remember the app the user was last in, so a take dictated while
+            // looking at our own window still has somewhere to go.
+            if let Some(w) = inject::other_window_in_front() {
+                if last_app != Some(w) && w.takes_text() {
+                    last_app = Some(w);
+                }
+            }
             std::thread::sleep(Duration::from_millis(8));
             continue;
         }
 
+        let started_in = inject::other_window_in_front().or(last_app);
         rec.start();
         set_status(app, shared, "recording…");
         key.wait_up();
         let t_release = Instant::now();
         let samples = rec.stop();
         if (samples.len() as f32 / asr::SAMPLE_RATE as f32) < 0.3 {
-            set_status(app, shared, "ready");
+            set_status(app, shared, "ready · hold the key while you speak");
             continue;
         }
 
@@ -93,7 +103,7 @@ fn run_once(app: &AppHandle, shared: &Arc<Shared>, ctl_rx: &mpsc::Receiver<()>) 
         let text = dict.apply(&engine.transcribe(&samples));
         eprintln!("[take] asr: {:?} (len={})", text, text.len());
         if text.is_empty() {
-            set_status(app, shared, "ready");
+            set_status(app, shared, "ready · no speech heard");
             continue;
         }
 
@@ -114,17 +124,25 @@ fn run_once(app: &AppHandle, shared: &Arc<Shared>, ctl_rx: &mpsc::Receiver<()>) 
         };
         eprintln!("[take] FINAL path={} text={:?}", path, text);
 
-        if let Err(e) = inject::paste_text(&text) {
-            set_status(app, shared, &format!("paste failed: {e}"));
-        } else {
-            set_status(app, shared, "ready");
+        let landed = inject::paste_or_copy(&text, started_in);
+        eprintln!("[take] started_in={started_in:?} landed={landed:?}");
+        let mut ms = t_release.elapsed();
+        match landed {
+            Ok(inject::Landed::Pasted(target)) => {
+                ms = ms.saturating_sub(inject::CLIPBOARD_HOLD);
+                set_status(app, shared, &format!("ready · pasted into {target}"));
+            }
+            Ok(inject::Landed::Copied) => {
+                set_status(app, shared, "ready · copied, press ctrl+v in your app")
+            }
+            Err(e) => set_status(app, shared, &format!("paste failed: {e}")),
         }
 
         let entry = HistoryEntry {
             time: clock_hms(),
             path: path.into(),
             text,
-            ms: t_release.elapsed().as_millis() as u64,
+            ms: ms.as_millis() as u64,
         };
         {
             let mut h = shared.history.lock().unwrap();
@@ -140,13 +158,25 @@ fn set_status(app: &AppHandle, shared: &Arc<Shared>, status: &str) {
     let _ = app.emit("status", status);
 }
 
+/// Wall-clock time in the user's own time zone, for the history list.
 fn clock_hms() -> String {
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    // Local offset: IST (UTC+5:30) hardcoding avoided — show UTC-agnostic wall
-    // clock via modulo; good enough for a session-relative history list.
-    let day = secs % 86_400;
-    format!("{:02}:{:02}:{:02}", day / 3600, (day % 3600) / 60, day % 60)
+    hms(&chrono::Local::now())
+}
+
+fn hms<Tz: chrono::TimeZone>(t: &chrono::DateTime<Tz>) -> String {
+    let t = t.naive_local();
+    format!("{:02}:{:02}:{:02}", t.hour(), t.minute(), t.second())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::{FixedOffset, TimeZone, Utc};
+
+    #[test]
+    fn history_time_is_local_not_utc() {
+        let ist = FixedOffset::east_opt(5 * 3600 + 30 * 60).unwrap();
+        let t = Utc.with_ymd_and_hms(2026, 7, 4, 20, 15, 9).unwrap();
+        assert_eq!(hms(&t.with_timezone(&ist)), "01:45:09");
+    }
 }
