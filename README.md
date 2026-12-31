@@ -48,7 +48,7 @@ Then:
 2. Click into any text box.
 3. Hold `F9`, speak, and let go.
 
-`scripts\package.ps1` gathers the build and the models into one folder that runs without the repo.
+`scripts\package.ps1` turns that build into a zip that runs without the repo.
 
 ## What it does
 
