@@ -54,11 +54,11 @@ jobs:
             Start-Sleep -Milliseconds 300
             $text = Get-Content $log -Raw
             $server = Get-Process llama-server -ErrorAction SilentlyContinue
-            if ($server -and -not $serverDlls) { $serverDlls = @($server.Modules.FileName) -match 'vcruntime|msvcp|libomp|ggml|llama' }
+            if ($server -and -not $serverDlls) { $serverDlls = @($server.Modules.FileName) -match 'vcruntime|msvcp\d|libomp|ggml|llama' }
           } until ($text -match 'llama-server ready' -or $app.HasExited -or (Get-Date) -gt $deadline)
           Write-Host $text
           if ($text -notmatch 'Parakeet loaded' -or $text -notmatch 'llama-server ready') { throw 'The models did not load' }
-          $dlls = @((Get-Process -Id $app.Id).Modules.FileName) -match 'vcruntime|msvcp|sherpa|onnxruntime'
+          $dlls = @((Get-Process -Id $app.Id).Modules.FileName) -match 'vcruntime|msvcp\d|sherpa|onnxruntime'
           Stop-Process -Id $app.Id
           $all = @($dlls) + @($serverDlls)
           $all
