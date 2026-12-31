@@ -62,6 +62,7 @@ fn run_once(app: &AppHandle, shared: &Arc<Shared>, ctl_rx: &mpsc::Receiver<()>) 
 
     let rec = audio::Recorder::open()?;
     set_status(app, shared, "ready");
+    let mut last_app: Option<inject::Window> = None;
 
     loop {
         // Reload requested?
@@ -71,11 +72,18 @@ fn run_once(app: &AppHandle, shared: &Arc<Shared>, ctl_rx: &mpsc::Receiver<()>) 
         let vk = shared.settings.read().unwrap().hotkey_vk;
         let key = hotkey::HoldKey::new(vk);
         if !shared.enabled.load(Ordering::Relaxed) || !key.is_down() {
+            // Remember the app the user was last in, so a take dictated while
+            // looking at our own window still has somewhere to go.
+            if let Some(w) = inject::other_window_in_front() {
+                if last_app != Some(w) && w.takes_text() {
+                    last_app = Some(w);
+                }
+            }
             std::thread::sleep(Duration::from_millis(8));
             continue;
         }
 
-        let started_in = inject::other_window_in_front();
+        let started_in = inject::other_window_in_front().or(last_app);
         rec.start();
         set_status(app, shared, "recording…");
         key.wait_up();
@@ -118,8 +126,12 @@ fn run_once(app: &AppHandle, shared: &Arc<Shared>, ctl_rx: &mpsc::Receiver<()>) 
 
         let landed = inject::paste_or_copy(&text, started_in);
         eprintln!("[take] started_in={started_in:?} landed={landed:?}");
+        let mut ms = t_release.elapsed();
         match landed {
-            Ok(inject::Landed::Pasted) => set_status(app, shared, "ready"),
+            Ok(inject::Landed::Pasted(target)) => {
+                ms = ms.saturating_sub(inject::CLIPBOARD_HOLD);
+                set_status(app, shared, &format!("ready · pasted into {target}"));
+            }
             Ok(inject::Landed::Copied) => {
                 set_status(app, shared, "ready · copied, press ctrl+v in your app")
             }
@@ -130,7 +142,7 @@ fn run_once(app: &AppHandle, shared: &Arc<Shared>, ctl_rx: &mpsc::Receiver<()>) 
             time: clock_hms(),
             path: path.into(),
             text,
-            ms: t_release.elapsed().as_millis() as u64,
+            ms: ms.as_millis() as u64,
         };
         {
             let mut h = shared.history.lock().unwrap();

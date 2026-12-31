@@ -60,7 +60,9 @@ fn text_lands_in_notepad() {
     assert!(title.contains("Notepad"), "Notepad never came to the front: {title:?}");
     sleep(Duration::from_secs(2));
     let started_in = other_window_in_front();
-    assert!(started_in.is_some());
+    let window = started_in.unwrap();
+    assert_eq!(window.program(), "notepad");
+    assert!(window.takes_text());
 
     // Notepad in front: pasted, and the clipboard is put back.
     set_clipboard("copied before");
@@ -91,7 +93,7 @@ fn text_lands_in_notepad() {
     assert_eq!(clipboard(), "nowhere to go");
 
     // The take started in Notepad: go back there and paste.
-    assert_eq!(paste_or_copy("back in notepad", started_in).unwrap(), Landed::Pasted);
+    assert_eq!(paste_or_copy("back in notepad", started_in).unwrap(), Landed::Pasted("notepad".into()));
     sleep(Duration::from_secs(1));
     assert_eq!(other_window_in_front(), started_in);
     let end = contents();
